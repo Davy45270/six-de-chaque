@@ -161,3 +161,43 @@ it('the tracked icons are what the icon generator in the repository produces', (
         rmSync(work, { recursive: true, force: true });
     }
 });
+
+// Aucune copie de logo, d'habillage ni d'illustration du jeu du commerce : les seules images du dépôt sont l'art
+// original produit ici ; la page n'affiche aucun logo ni aucune autre image que les galets générés ; l'habillage est
+// le nôtre (galets clairs aux coins très arrondis sur fond de sable, jamais de bloc sombre), icônes comprises.
+it('no logo, trade dress or illustration of the commercial game is copied: only the original art made here is shown', () => {
+    const images = repositoryFiles().filter(file => ASSET.test(file) && !file.startsWith('tests/')).sort();
+    expect(images, 'images du dépôt hors art généré').toEqual(Object.keys(PROVENANCE).sort());
+    // Les glyphes : la feuille servie est celle du code, au jeu de six formes originales, sans forme géométrique simple.
+    const sheet = readFileSync('apps/web/public/art/glyphs.svg', 'utf8');
+    expect(sheet).toBe(glyphSheet());
+    expect([...sheet.matchAll(/<symbol id="([^"]+)"/g)].map(m => m[1])).toEqual(['lune', 'goutte', 'feuille', 'eclair', 'spirale', 'coeur']);
+    expect(sheet).not.toMatch(/<(circle|ellipse|polygon|rect|image)\b/);
+    // Aucun logo : la page ne charge aucune image ; l'application n'affiche que des galets générés (img.tile-img en data:).
+    expect(readFileSync('apps/web/index.html', 'utf8')).not.toMatch(/<img\b|<svg\b|logo/i);
+    // Même liste avec ou sans git (copie « git archive » du créneau e2e, sans dépôt).
+    const sources = repositoryFiles().filter(f => f.startsWith('apps/web/src/') && /\.(tsx?|css)$/.test(f));
+    expect(sources.length).toBeGreaterThan(0);
+    for (const file of sources) {
+        const text = readFileSync(file, 'utf8');
+        expect(text, `${file} : logo`).not.toMatch(/logo/i);
+        expect(text, `${file} : image externe`).not.toMatch(/\.(png|jpe?g|webp|gif)\b/i);
+        for (const m of text.matchAll(/<img\b[^>]*>/g)) expect(m[0], `${file} : image autre qu'un galet`).toMatch(/className="tile-img"/);
+    }
+    // Habillage des icônes : sable et galet clair, aucun pixel sombre (pas de bloc noir), coins non peints en noir.
+    const lum = (r: number, g: number, b: number): number => {
+        const c = [r, g, b].map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+    };
+    for (const file of ICONS) {
+        const { width, height, rgba } = decodePng(readFileSync(file));
+        let dark = 0, light = 0;
+        for (let i = 0; i < width * height * 4; i += 4) {
+            const l = lum(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!);
+            if (l < 0.1) dark++;
+            if (l > 0.6) light++;
+        }
+        expect(dark, `${file} : pixels sombres`).toBe(0);
+        expect(light / (width * height), `${file} : part claire (sable et galet)`).toBeGreaterThan(0.75);
+    }
+});

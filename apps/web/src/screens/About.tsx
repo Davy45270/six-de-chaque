@@ -10,6 +10,7 @@ export function About({ onBack }: { onBack(): void }) {
                 <li>Après la première pose, tu peux échanger des tuiles si la réserve en contient assez. Un échange rapporte 0 point.
                     Sans pose possible, tu peux passer si la réserve est vide ou si la position est morte, c’est-à-dire si aucune tuile hors du plateau ne peut être posée. En position morte, tu peux aussi échanger si la réserve le permet.</li>
                 <li>Le premier à vider sa main, réserve vide, gagne six points et termine la partie.</li>
+                <li>Quand plus personne ne peut poser, un tour complet de passes termine la partie, sans bonus. Le meilleur score gagne.</li>
             </ul>
             <h2>Modes de jeu</h2>
             <p>Joue à plusieurs sur le même appareil ou affronte l’ordinateur en niveau débutant, intermédiaire, avancé ou expert.</p>

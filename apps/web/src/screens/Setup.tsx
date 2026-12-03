@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { NEW_GAME_RULES } from '@six-de-chaque/engine';
 import type { AiLevel, GameConfig } from '@six-de-chaque/engine';
 
 type Kind = 'human' | AiLevel;
@@ -14,7 +15,7 @@ export function Setup({ onStart, onBack }: { onStart(config: GameConfig): void; 
             const kind = kinds[i] ?? 'human';
             const name = (names[i] ?? '').trim() || `Joueur ${i + 1}`;
             return kind === 'human' ? { id: `j${i + 1}`, name, type: 'human' } : { id: `j${i + 1}`, name, type: 'ai', aiLevel: kind };
-        }) });
+        }), rules: { ...NEW_GAME_RULES } });
     };
     return (
         <main className="screen setup">

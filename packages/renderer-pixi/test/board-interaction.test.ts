@@ -134,7 +134,8 @@ it('a pinch with a single move zooms by the distance ratio', async () => {
 });
 
 it('a pinch inwards zooms out', async () => {
-    expect(await zoomAfterSinglePinch(1, 80, 40)).toBe(0.5);
+    // Depuis un zoom au-dessus du cadrage complet (E269 : le dézoom s'arrête au cadrage, jamais en dessous).
+    expect(await zoomAfterSinglePinch(2, 80, 40)).toBe(1);
 });
 
 async function cameraAfterGesture(
@@ -252,6 +253,54 @@ it('after a manual pan, a render with an unchanged cursor keeps the camera', asy
         expect(view.getCamera()).toEqual(panned);
         view.render(board, [], { x: 1, y: 0 }, tiles);
         expect(view.getCamera().x).toBeGreaterThan(panned.x);
+    } finally {
+        view.destroy();
+    }
+});
+
+it('zooming out after a pan on a small board brings every tile back on screen', async () => {
+    const { CELL_PX } = await import('../src/board-view');
+    const { cellToScreen } = await import('../src/camera');
+    vi.spyOn(Image.prototype, 'decode').mockResolvedValue(undefined);
+    const view = await createBoardView(document.createElement('div'), {});
+    try {
+        vi.spyOn(view.canvas, 'setPointerCapture').mockImplementation(() => {});
+        view.render({ board: { '0:0': 'a' } }, [], null, { a: { id: 'a', color: 0, shape: 0 } });
+        const drag = (type: string, clientX: number) => {
+            view.canvas.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX, clientY: 120 }));
+        };
+        drag('pointerdown', 20);
+        drag('pointermove', 310);
+        drag('pointerup', 310);
+        for (let i = 0; i < 25; i++) view.zoomBy(1 / 1.25);
+
+        const camera = view.getCamera();
+        const { px, py } = cellToScreen(camera, 0, 0, CELL_PX);
+        expect(px).toBeGreaterThanOrEqual(0);
+        expect(py).toBeGreaterThanOrEqual(0);
+        expect(px + CELL_PX * camera.zoom).toBeLessThanOrEqual(320);
+        expect(py + CELL_PX * camera.zoom).toBeLessThanOrEqual(240);
+    } finally {
+        view.destroy();
+    }
+});
+
+it('a pinch that reaches the full-board framing keeps the world point under the fingers', async () => {
+    vi.spyOn(Image.prototype, 'decode').mockResolvedValue(undefined);
+    const view = await createBoardView(document.createElement('div'), {});
+    try {
+        vi.spyOn(view.canvas, 'setPointerCapture').mockImplementation(() => {});
+        view.render({ board: { '0:0': 'a' } }, [], null, { a: { id: 'a', color: 0, shape: 0 } });
+        view.setCamera({ x: 100, y: 0, zoom: 2 });
+        const pointer = (type: string, pointerId: number, clientX: number) => {
+            view.canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', clientX, clientY: 120 }));
+        };
+        pointer('pointerdown', 1, 120);
+        pointer('pointerdown', 2, 200);
+        pointer('pointermove', 2, 140);
+        const camera = view.getCamera();
+        // Avant : milieu des doigts à 160 px, point du monde 160 / 2 + 100 = 180 ; après : milieu à 130 px.
+        expect(130 / camera.zoom + camera.x).toBeCloseTo(180, 6);
     } finally {
         view.destroy();
     }

@@ -1,5 +1,12 @@
 # Journal des versions
 
+## Non publié
+
+- Fin par blocage : l’écran de fin nomme le tour complet de passes et rappelle que le meilleur score gagne ; les règles le décrivent.
+- Dézoomer jusqu’au cadrage complet ramène tout le plateau dans la vue, même après un glissement.
+- Le pincement garde le plateau sous les doigts jusqu’au cadrage complet ; l’ordinateur expert reste dans son budget de calcul.
+- Une partie terminée d’une ancienne sauvegarde reste proposée au rejeu, même si une nouvelle partie est lancée aussitôt.
+
 ## 0.2.0
 
 - Sauvegardes selon les contrats v2, avec migration des sauvegardes v1 et vérification du journal au rejeu.

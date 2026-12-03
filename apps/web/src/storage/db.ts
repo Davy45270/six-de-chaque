@@ -99,7 +99,20 @@ export async function saveAll(db: IDBDatabase, gameId: string, session: Session,
     const events = tx.objectStore('events');
     for (const e of session.events) events.put({ ...e, gameId } satisfies StoredEvent);
     if (finished) tx.objectStore('settings').put(gameId, 'lastFinishedGameId');
-    else if (resumeOnReload) tx.objectStore('settings').put(gameId, 'lastGameId');
+    else if (resumeOnReload) {
+        const settings = tx.objectStore('settings');
+        // Une partie finie retenue par l'ancien pointeur seul (sauvegarde v1) devient la dernière partie finie, dans la
+        // même transaction que la prise du pointeur : elle reste proposée au rejeu, quel que soit l'ordre des lectures.
+        const previous = settings.get('lastGameId');
+        const lastFinished = settings.get('lastFinishedGameId');
+        lastFinished.onsuccess = () => {
+            const id: unknown = previous.result;
+            if (lastFinished.result !== undefined || typeof id !== 'string' || id === gameId) return;
+            const old = tx.objectStore('games').get(id);
+            old.onsuccess = () => { if (isFinishedSnapshot((old.result as StoredGame | undefined)?.snapshot)) settings.put(id, 'lastFinishedGameId'); };
+        };
+        settings.put(gameId, 'lastGameId');
+    }
     await done(tx);
 }
 
@@ -185,6 +198,17 @@ export async function deleteGame(db: IDBDatabase, gameId: string): Promise<void>
 export async function getSetting<T>(db: IDBDatabase, key: SettingKey): Promise<T | undefined> {
     const tx = db.transaction('settings', 'readonly');
     return req(tx.objectStore('settings').get(key) as IDBRequest<T | undefined>);
+}
+/** Écrit `value` seulement si le réglage vaut encore `expected`, lu et écrit dans la même transaction : un autre
+ *  onglet qui l'a changé entre-temps garde sa valeur. Rend vrai si l'écriture a eu lieu. */
+export async function setSettingIfUnchanged(db: IDBDatabase, key: SettingKey, expected: unknown, value: unknown): Promise<boolean> {
+    const tx = db.transaction('settings', 'readwrite');
+    const store = tx.objectStore('settings');
+    const current = store.get(key);
+    let written = false;
+    current.onsuccess = () => { if (current.result === expected) { store.put(value, key); written = true; } };
+    await done(tx);
+    return written;
 }
 export async function setSetting(db: IDBDatabase, key: SettingKey, value: unknown): Promise<void> {
     const tx = db.transaction('settings', 'readwrite');

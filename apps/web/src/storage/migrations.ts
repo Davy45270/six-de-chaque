@@ -91,7 +91,7 @@ export function checkedConfig(raw: unknown, version: 1 | typeof CURRENT_VERSION)
     const rules = config.rules;
     if (!rules || typeof rules !== 'object') throw new SaveError('Règles de partie invalides.');
     const { blockedEndPolicy, coordinateLimit } = rules as Record<string, unknown>;
-    if ((blockedEndPolicy !== undefined && blockedEndPolicy !== 'fullPassRound')
+    if ((blockedEndPolicy !== undefined && blockedEndPolicy !== 'fullPassRound' && blockedEndPolicy !== 'noMovePossible')
         || (coordinateLimit !== undefined && (typeof coordinateLimit !== 'number' || !Number.isInteger(coordinateLimit) || coordinateLimit < 1))) {
         throw new SaveError('Règles de partie invalides.');
     }

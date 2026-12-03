@@ -38,8 +38,17 @@ for (const [w, h] of [[390, 844], [360, 740]] as const) {
             { name: 'Ordinateur numéro 3', kind: 'intermediate' }, { name: 'Ordinateur numéro 4', kind: 'beginner' }
         ]);
         await myTurn(page);
+        // Attente sur un état, pas sur un délai : « À toi » reste affiché pendant la sauvegarde du coup validé (phase
+        // encore d'ouverture, ligne « Sauvegarde du tour… » en plus) ; on attend que le coup et les trois réponses de
+        // l'ordinateur soient au journal, que le tour soit revenu et que la sauvegarde soit finie.
+        const lastMove = (): Promise<number> => page.getByTestId('history').locator('li')
+            .evaluateAll(els => Math.max(0, ...els.map(e => Number(e.getAttribute('value')))));
+        const before = await lastMove();
         await playByHint(page);
+        await expect.poll(lastMove, { timeout: 60_000 }).toBeGreaterThanOrEqual(before + 4);
         await myTurn(page);
+        await expect(page.getByText('Sauvegarde du tour…')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Échanger', exact: true })).toBeVisible();
         await page.evaluate(() => { window.scrollTo(0, 0); });
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
         const names = ['Valider', 'Échanger'];

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GameConfig, Session } from '@six-de-chaque/engine';
 import { createGame, stateHash } from '@six-de-chaque/engine';
 import { App } from '../src/App';
+import { Replay } from '../src/screens/Replay';
+import { loadLastFinishedGame } from '../src/game/resume';
 import * as storage from '../src/storage/db';
 import type { BoardProps } from '../src/components';
 import { checkedConfig, CURRENT_VERSION, SaveError } from '../src/storage/migrations';
@@ -769,6 +771,66 @@ it('a finished v1 save pointed by lastGameId can be replayed from home', async (
     }
 });
 
+it('a finished v1 save reviewed from home is still offered for replay after a new game is started', async () => {
+    const { stores } = finishedDump;
+    const finishedId = stores.games[0]?.id;
+    const db = await openDb();
+    try {
+        const tx = db.transaction(['games', 'events', 'settings'], 'readwrite');
+        for (const game of stores.games) tx.objectStore('games').put(game);
+        for (const event of stores.events) tx.objectStore('events').put(event);
+        for (const { key, value } of stores.settings) tx.objectStore('settings').put(value, key);
+        await new Promise<void>((resolve, reject) => {
+            tx.oncomplete = () => { resolve(); };
+            tx.onabort = () => { reject(tx.error ?? new Error('Transaction annulée')); };
+        });
+        expect(await getSetting(db, 'lastGameId')).toBe(finishedId);
+        expect(await getSetting(db, 'lastFinishedGameId')).toBeUndefined();
+        await expectFinishedReplay(stores.events.length);
+        // L'aperçu depuis l'accueil retient la partie finie, sans réécrire la sauvegarde v1 (données conservées).
+        await vi.waitFor(async () => expect(await getSetting(db, 'lastFinishedGameId')).toBe(finishedId));
+        expect(JSON.stringify(await new Promise<unknown>((resolve, reject) => {
+            const read = db.transaction('games').objectStore('games').get(finishedId ?? '');
+            read.onsuccess = () => { resolve(read.result); };
+            read.onerror = () => { reject(read.error ?? new Error('Lecture impossible')); };
+        }))).toBe(JSON.stringify(stores.games[0]));
+
+        clickButton('Retour');
+        const save = vi.spyOn(storage, 'saveAll');
+        clickButton('Nouvelle partie');
+        const secondPlayerKind = host.querySelectorAll('fieldset select')[1] as HTMLSelectElement;
+        act(() => {
+            secondPlayerKind.value = 'human';
+            secondPlayerKind.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        clickButton('Commencer');
+        await act(async () => {
+            await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+            await save.mock.results[0]?.value;
+        });
+        const newId = await getSetting(db, 'lastGameId');
+        expect(newId).toBeTypeOf('string');
+        expect(newId).not.toBe(finishedId);
+
+        // Après rechargement : la nouvelle partie est proposée à la reprise ET la partie v1 finie au rejeu.
+        act(() => { root.unmount(); });
+        root = createRoot(host);
+        mount();
+        await vi.waitFor(async () => {
+            await act(async () => {});
+            expect(host.textContent).toContain('Reprendre la partie');
+            expect(host.textContent).toContain('Revoir la dernière partie');
+        });
+        clickButton('Revoir la dernière partie');
+        expect(host.querySelector('h1')?.textContent).toBe('Rejeu');
+        expect(host.querySelector('[data-testid="replay-step"]')?.textContent)
+            .toContain(`Coup ${stores.events.length} sur ${stores.events.length}`);
+        expect(await getSetting(db, 'lastFinishedGameId')).toBe(finishedId);
+    } finally {
+        db.close();
+    }
+});
+
 it('an imported game in progress is resumable from home after a reload even if no later write happens', async () => {
     const { serializeGame } = await import('../src/storage/transfer');
     const config: GameConfig = { players: [
@@ -786,4 +848,97 @@ it('an imported game in progress is resumable from home after a reload even if n
     await resumeSavedGame();
     const player = session.state.players[session.state.currentPlayerIndex];
     expect(host.querySelector('h1')?.textContent).toBe(`Passe l’appareil à ${player?.name}`);
+});
+
+it('a finished v1 save stays offered for replay when a new game is saved before the home screen looked at it', async () => {
+    const { stores } = finishedDump;
+    const finishedId = stores.games[0]?.id;
+    const db = await storage.openDb();
+    try {
+        const tx = db.transaction(['games', 'events', 'settings'], 'readwrite');
+        for (const game of stores.games) tx.objectStore('games').put(game);
+        for (const event of stores.events) tx.objectStore('events').put(event);
+        for (const { key, value } of stores.settings) tx.objectStore('settings').put(value, key);
+        await new Promise<void>((resolve, reject) => {
+            tx.oncomplete = () => { resolve(); };
+            tx.onabort = () => { reject(tx.error ?? new Error('Transaction annulée')); };
+        });
+        expect(await storage.getSetting(db, 'lastFinishedGameId')).toBeUndefined();
+
+        // La nouvelle partie prend le pointeur avant toute lecture par l'accueil (ordre le plus défavorable).
+        const config = configOf(2);
+        await storage.saveAll(db, 'partie-nouvelle', { state: createGame(config, 'nouvelle'), events: [] }, config, { resumeOnReload: true });
+
+        expect(await storage.getSetting(db, 'lastGameId')).toBe('partie-nouvelle');
+        expect(await storage.getSetting(db, 'lastFinishedGameId')).toBe(finishedId);
+        expect((await loadLastFinishedGame(db))?.session.state.phase).toBe('finished');
+    } finally {
+        db.close();
+    }
+});
+
+async function restoreFinishedV1(db: IDBDatabase): Promise<void> {
+    const { stores } = finishedDump;
+    const tx = db.transaction(['games', 'events', 'settings'], 'readwrite');
+    for (const game of stores.games) tx.objectStore('games').put(game);
+    for (const event of stores.events) tx.objectStore('events').put(event);
+    for (const { key, value } of stores.settings) tx.objectStore('settings').put(value, key);
+    await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => { resolve(); };
+        tx.onabort = () => { reject(tx.error ?? new Error('Transaction annulée')); };
+    });
+}
+
+it('a verified finished v1 save is offered even when promotion fails to write', async () => {
+    const db = await storage.openDb();
+    try {
+        await restoreFinishedV1(db);
+        const promotion = vi.spyOn(storage, 'setSettingIfUnchanged').mockRejectedValue(new Error('Transaction annulée'));
+        const offered = await loadLastFinishedGame(db);
+        expect(promotion).toHaveBeenCalledOnce();
+        expect(await storage.getSetting(db, 'lastFinishedGameId')).toBeUndefined();
+        expect(offered?.session.state.phase).toBe('finished');
+        expect(offered?.session.state.seed).toBe(finishedExport.seed);
+    } finally {
+        db.close();
+    }
+});
+
+it('a finished game recorded by another tab during the v1 promotion is the one offered for replay', async () => {
+    const otherId = 'partie-autre-onglet';
+    const otherSeed = 'fin-autre-onglet';
+    const config = configOf(2);
+    const other = playGame(config, otherSeed);
+    expect(other.state.phase).toBe('finished');
+    expect(otherSeed).not.toBe(finishedExport.seed);
+    const db = await storage.openDb();
+    try {
+        await restoreFinishedV1(db);
+        const realSet = storage.setSettingIfUnchanged;
+        vi.spyOn(storage, 'setSettingIfUnchanged').mockImplementation(async (d, key, expected, value) => {
+            await storage.saveAll(d, otherId, other, config);
+            return realSet(d, key, expected, value);
+        });
+        const load = vi.spyOn(storage, 'loadGame');
+        const offered = await loadLastFinishedGame(db);
+        expect(await storage.getSetting(db, 'lastFinishedGameId')).toBe(otherId);
+        expect(offered?.session.state.phase).toBe('finished');
+        expect(offered?.session.state.seed).toBe(otherSeed);
+        expect(load.mock.calls.at(-1)?.[1]).toBe(otherId);
+        expect(load.mock.calls.some(c => c[1] === finishedDump.stores.games[0]?.id)).toBe(true);
+    } finally {
+        db.close();
+    }
+});
+
+it('replay scores with long names allow line breaks', () => {
+    const name = 'W'.repeat(20);
+    const config: GameConfig = { players: configOf(2).players.map(player => ({ ...player, name })) };
+    act(() => { root.render(createElement(Replay, {
+        config, seed: 'rejeu-noms-longs', events: [], highContrast: false, colourBlind: false,
+        onBack: () => {}, onExport: () => {}
+    })); });
+    const scores = host.querySelector<HTMLElement>('.replay .scores');
+    expect(scores?.textContent.split(name)).toHaveLength(3);
+    expect(scores?.style.whiteSpace).not.toBe('nowrap');
 });

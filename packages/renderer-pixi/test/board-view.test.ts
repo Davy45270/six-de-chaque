@@ -79,3 +79,23 @@ it('high contrast board uses an ink grid and cursor on a plain background with a
         highContrastView.destroy();
     }
 });
+
+it('zooming out after returning to the start of a replay never enlarges the board', async () => {
+    vi.spyOn(Image.prototype, 'decode').mockResolvedValue(undefined);
+    const view = await createBoardView(document.createElement('div'), {});
+    try {
+        view.render({ board: { '0:0': 't-000', '7:0': 't-001' } }, [], null, {});
+        const fit = view.getCamera().zoom;
+        view.zoomBy(1.2);
+        const zoomed = view.getCamera().zoom;
+        expect(zoomed).toBeGreaterThan(fit);
+
+        view.render({ board: {} }, [], null, {});
+        const before = view.getCamera().zoom;
+        expect(before).toBe(zoomed);
+        view.zoomBy(1 / 1.2);
+        expect(view.getCamera().zoom).toBeLessThanOrEqual(before);
+    } finally {
+        view.destroy();
+    }
+});

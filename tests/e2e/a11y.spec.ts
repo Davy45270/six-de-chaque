@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { board, handTiles, myTurn, newGame, openApp } from './helpers';
+import { board, handTiles, myTurn, newGame, openApp, tapCentre } from './helpers';
 import { tabTo } from './keyboard-nav';
 
 const serious = async (page: import('@playwright/test').Page): Promise<string[]> => {
@@ -121,4 +121,81 @@ test('setup offers advanced and expert computer levels', async ({ page }) => {
     await kind.selectOption({ label: 'Ordinateur expert' });
     await page.getByRole('button', { name: 'Commencer' }).click();
     await myTurn(page);
+});
+
+
+// Commandes de tour, score et accessibilité ensemble, à deux humains (aucun hasard de l'ordinateur) : chaque commande
+// est offerte ou refusée selon l'état du tour, le score du joueur est celui annoncé par l'aperçu, et axe ne trouve
+// aucune violation sérieuse à chaque état (pose en cours, échange, écran de passage).
+test('turn controls and scoring follow the turn state, with no serious axe violation', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openApp(page, 'commandes');
+    await newGame(page, ['human', 'human']);
+    await page.getByRole('button', { name: /^C’est moi/ }).click();
+    const valider = page.getByRole('button', { name: 'Valider' });
+    const retirer = page.getByRole('button', { name: 'Retirer' });
+    const annuler = page.getByRole('button', { name: 'Annuler' });
+    const preview = page.getByTestId('preview');
+    await expect(board(page)).toHaveAttribute('data-tiles', '0');
+    // Premier coup : rien n'est posé, seules la pose et l'indice sont offerts ; ni échange ni passe à l'ouverture.
+    for (const control of [valider, retirer, annuler]) await expect(control).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Échanger' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Passer' })).toHaveCount(0);
+    expect(await serious(page)).toEqual([]);
+    const first = page.locator('.players li[aria-current="true"] [data-testid^="score-"]');
+    const firstId = await first.getAttribute('data-testid');
+    if (!firstId) throw new Error('joueur courant sans score');
+    await expect(page.getByTestId(firstId)).toHaveText('0');
+    // Poser puis retirer, poser puis annuler : l'aperçu et les commandes suivent.
+    await handTiles(page).first().click();
+    await tapCentre(page);
+    await expect(board(page)).toHaveAttribute('data-ghost', '1');
+    await expect(preview).toHaveText('Coup prévu : 1 point');
+    for (const control of [valider, retirer, annuler]) await expect(control).toBeEnabled();
+    expect(await serious(page)).toEqual([]);
+    await retirer.click();
+    await expect(board(page)).toHaveAttribute('data-ghost', '0');
+    await expect(valider).toBeDisabled();
+    await handTiles(page).first().click();
+    await tapCentre(page);
+    await expect(board(page)).toHaveAttribute('data-ghost', '1');
+    await annuler.click();
+    await expect(board(page)).toHaveAttribute('data-ghost', '0');
+    await expect(valider).toBeDisabled();
+    // Valider : le score annoncé est marqué, le coup entre dans l'historique, la main passe.
+    await handTiles(page).first().click();
+    await tapCentre(page);
+    await expect(preview).toHaveText('Coup prévu : 1 point');
+    await valider.click();
+    await expect(page.getByRole('heading', { name: /^Passe l’appareil/ })).toBeVisible();
+    expect(await serious(page)).toEqual([]);
+    await page.getByRole('button', { name: /^C’est moi/ }).click();
+    await expect(page.getByTestId(firstId)).toHaveText('1');
+    await expect(page.getByTestId('history')).toContainText('1 point');
+    const second = page.locator('.players li[aria-current="true"] [data-testid^="score-"]');
+    await expect(second).not.toHaveAttribute('data-testid', firstId);
+    await expect(second).toHaveText('0');
+    // Échange : le mode change la main en sélection, la confirmation attend une tuile, le retour rend la pose.
+    const bag = await page.getByTestId('bag').textContent();
+    await page.getByRole('button', { name: 'Échanger' }).click();
+    await expect(page.getByRole('group', { name: 'Tuiles à échanger' })).toBeVisible();
+    const confirm = page.getByRole('button', { name: 'Confirmer l’échange' });
+    await expect(confirm).toBeDisabled();
+    expect(await serious(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Retour à la pose' }).click();
+    await expect(page.getByRole('group', { name: 'Ta main' })).toBeVisible();
+    await page.getByRole('button', { name: 'Échanger' }).click();
+    await handTiles(page).first().click();
+    await expect(handTiles(page).first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    // Un échange ne marque rien et laisse la réserve au même compte.
+    await expect(page.getByRole('heading', { name: /^Passe l’appareil/ })).toBeVisible();
+    await page.getByRole('button', { name: /^C’est moi/ }).click();
+    await expect(page.getByTestId('history')).toContainText('échange 1 tuile');
+    await expect(page.getByTestId(firstId)).toHaveText('1');
+    await expect(page.getByTestId('bag')).toHaveText(bag ?? '');
+    const scores = await page.locator('.players [data-testid^="score-"]').allTextContents();
+    expect(scores.map(Number).sort()).toEqual([0, 1]);
+    expect(await serious(page)).toEqual([]);
 });

@@ -230,12 +230,11 @@ async function darkestPixels(page: Page, png: Buffer, probes: Probe[]): Promise<
     }, { b64: png.toString('base64'), probes });
 }
 
-// Le canevas du plateau en contraste élevé, lu pixel par pixel sur une capture : points de grille, contour du
-// curseur, intérieur (glyphe) et contour d'une tuile fantôme, chacun à 3:1 au moins contre le fond du plateau.
-// Positions tirées de board-view.ts : plateau vide, fantôme en (0, 0), caméra cadrée par fitBoard sur le fantôme,
-// d'où le centre de la case (0, 0) au centre du canevas ; curseur déplacé en (1, 0) d'une touche, case vide.
-test('in high contrast the board canvas pixels show the grid, cursor and ghost at 3:1 or more', async ({ page }) => {
-    test.setTimeout(90_000);
+/** Marques du plateau en contraste élevé, lues pixel par pixel sur une capture : fond, point de grille, contour du
+ * curseur, contour et intérieur (glyphe) d'une tuile fantôme. Positions tirées de board-view.ts : plateau vide,
+ * fantôme en (0, 0), caméra cadrée par fitBoard sur le fantôme, d'où le centre de la case (0, 0) au centre du
+ * canevas ; curseur déplacé en (1, 0) d'une touche, case vide. Rend le fond et les marques (« #RRGGBB »). */
+async function highContrastBoardMarks(page: Page): Promise<{ background: string; marks: { what: string; colour: string }[] }> {
     await setAppearance(page, true, false);
     await expect(page.locator('html')).toHaveClass(/\bhc\b/);
     // Deux humains : le plateau est vide au premier tour, quel que soit le premier joueur.
@@ -286,7 +285,52 @@ test('in high contrast the board canvas pixels show the grid, cursor and ghost a
     if (!background) throw new Error('fond non lu');
     // Le fond lu est bien celui du plateau en contraste élevé (blanc), pas un élément peint.
     expect(contrastRatio(background, '#FFFFFF'), `fond lu ${background}`).toBeLessThan(1.1);
-    const lows = marks.map((colour, i) => ({ what: `${probes[i + 1]?.what ?? '?'} ${colour} sur ${background}`, ratio: contrastRatio(colour, background) }))
+    return { background, marks: marks.map((colour, i) => ({ what: probes[i + 1]?.what ?? '?', colour })) };
+}
+
+// Le canevas du plateau en contraste élevé : chaque marque à 3:1 au moins contre le fond du plateau.
+test('in high contrast the board canvas pixels show the grid, cursor and ghost at 3:1 or more', async ({ page }) => {
+    test.setTimeout(90_000);
+    const { background, marks } = await highContrastBoardMarks(page);
+    const lows = marks.map(m => ({ what: `${m.what} ${m.colour} sur ${background}`, ratio: contrastRatio(m.colour, background) }))
         .filter(m => m.ratio < 3);
+    expect(lows, report(lows)).toEqual([]);
+});
+
+// Mode contraste élevé, contraste ≥ 4,5:1 : en contraste élevé, TOUT ce qui se lit atteint 4,5:1 — chaque texte et
+// contrôle (accueil, configuration, partie, fin), chaque glyphe des 36 galets (avec et sans le mode daltonien, source
+// du rendu et galets affichés) et chaque marque du plateau (grille, curseur, fantôme) lue sur le canevas.
+test('in high contrast mode every text, glyph and board mark reaches 4.5:1', async ({ page }) => {
+    test.setTimeout(150_000);
+    const lows: Low[] = [];
+    for (const colourBlind of [false, true]) for (let c = 0; c < 6; c++) for (let s = 0; s < 6; s++) {
+        const g = glyphContrast(tileSvg(c, s, { highContrast: true, colourBlind }));
+        if (g.ratio < 4.5) lows.push({ what: `glyphe ${c}:${s} contraste élevé${colourBlind ? ' daltonien' : ''} : ${g.detail}`, ratio: g.ratio });
+    }
+    await setAppearance(page, true, false);
+    await expect(page.locator('html')).toHaveClass(/\bhc\b/);
+    lows.push(...await lowTexts(page, 'accueil (contraste élevé)'));
+    await page.getByRole('button', { name: 'Nouvelle partie' }).click();
+    await page.getByLabel('Nombre de joueurs').selectOption('4');
+    lows.push(...await lowTexts(page, 'configuration (contraste élevé)'));
+    await page.goto('./?exemple=position-morte');
+    await expect(page.getByTestId('turn')).toHaveText(/^À toi/, { timeout: 20_000 });
+    await expect(page.locator('html')).toHaveClass(/\bhc\b/);
+    lows.push(...await lowTexts(page, 'partie (contraste élevé)'));
+    const srcs = await page.locator('img.tile-img').evaluateAll(els => els.map(e => e.getAttribute('src') ?? ''));
+    expect(srcs.length, 'aucun galet affiché').toBeGreaterThan(0);
+    for (const svg of srcs.map(src => decodeURIComponent(src.replace(/^data:image\/svg\+xml;charset=utf-8,/, '')))) {
+        const g = glyphContrast(svg);
+        if (g.ratio < 4.5) lows.push({ what: `galet affiché (contraste élevé) : ${g.detail}`, ratio: g.ratio });
+    }
+    await page.goto('./?exemple=fin');
+    await expect(page.getByRole('heading', { name: 'Partie terminée' })).toBeVisible();
+    lows.push(...await lowTexts(page, 'fin (contraste élevé)'));
+    const { background, marks } = await highContrastBoardMarks(page);
+    for (const m of marks) {
+        const ratio = contrastRatio(m.colour, background);
+        if (ratio < 4.5) lows.push({ what: `plateau : ${m.what} ${m.colour} sur ${background}`, ratio });
+    }
+    expect(marks).toHaveLength(4);
     expect(lows, report(lows)).toEqual([]);
 });

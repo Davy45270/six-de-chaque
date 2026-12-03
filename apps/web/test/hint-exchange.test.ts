@@ -100,3 +100,24 @@ it('a pass hint in a dead position where exchange is legal says that exchanging 
     expect(host.querySelector('[data-testid="preview"][aria-live="polite"]')?.textContent)
         .toContain('Indice : aucune pose possible ; tu peux passer ou échanger.');
 });
+
+it('a hint asked with the keyboard from exchange mode keeps exchange mode, selects the advised tiles and announces it', async () => {
+    const session = playGame(config, 'revue-2', { maxTurns: 1 });
+    const ui = initialUi(session, config, 'exemple');
+    act(() => {
+        root.render(createElement(App, { example: { screen: 'play', ui: { ...ui, handoverFor: null } } }));
+    });
+    const press = (key: string) => act(() => Promise.resolve().then(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); }));
+    await press('e');
+    const hand = () => host.querySelector('[data-testid="hand"]');
+    expect(hand()?.getAttribute('aria-label')).toBe('Tuiles à échanger');
+    await press('i');
+    if (response?.type !== 'RESULT') throw new Error(`Réponse d’indice attendue : ${JSON.stringify(response)}`);
+    const { move, explanation } = response.decision;
+    if (move.type !== 'EXCHANGE') throw new Error('Conseil d’échange attendu');
+    await act(() => Promise.resolve());
+    expect.soft(hand()?.getAttribute('aria-label')).toBe('Tuiles à échanger');
+    expect.soft([...hand()!.querySelectorAll('button[aria-pressed="true"]')].map(tile => tile.getAttribute('data-tile')).sort())
+        .toEqual([...move.tileIds].sort());
+    expect(host.querySelector('[data-testid="preview"][aria-live="polite"]')?.textContent ?? '').toContain(`Indice : ${explanation}`);
+});

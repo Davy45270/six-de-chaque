@@ -13,8 +13,13 @@ export function cellToScreen(cam: Camera, x: number, y: number, cellPx: number):
 export function screenToCell(cam: Camera, px: number, py: number, cellPx: number): { x: number; y: number } {
     return { x: Math.floor((px / cam.zoom + cam.x) / cellPx), y: Math.floor((py / cam.zoom + cam.y) / cellPx) };
 }
-export function zoomAt(cam: Camera, factor: number, px: number, py: number, fitZoom = cam.zoom): Camera {
-    const minimum = Math.min(ZOOM_MIN, fitZoom);
+/** `fitZoom` : zoom du cadrage complet du plateau courant, plancher du dézoom (jamais en dessous, même sur un petit
+ *  plateau dont le cadrage dépasse ZOOM_MIN) ; sans cadrage fourni, le plancher est ZOOM_MIN (ou le zoom courant s'il
+ *  est déjà plus bas). */
+export function zoomAt(cam: Camera, factor: number, px: number, py: number, fitZoom?: number): Camera {
+    // Cadrage connu : il est le plancher, et une caméra restée dessous (vue agrandie après un zoom) y revient au
+    // premier dézoom. Sans cadrage, une caméra posée sous ZOOM_MIN n'est jamais agrandie par un dézoom.
+    const minimum = fitZoom ?? Math.min(ZOOM_MIN, cam.zoom);
     const zoom = Math.min(ZOOM_MAX, Math.max(minimum, cam.zoom * factor));
     if (zoom === cam.zoom) return cam;
     const wx = px / cam.zoom + cam.x, wy = py / cam.zoom + cam.y;

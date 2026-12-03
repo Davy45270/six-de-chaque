@@ -11,7 +11,7 @@ test('blocked-end', async ({ page }) => {
     await expect(page.getByTestId('history')).toContainText('Ordinateur passe.');
     await passButton.click();
     await expect(page.getByRole('heading', { name: 'Partie terminée' })).toBeVisible();
-    await expect(page.getByText('Plus personne ne pouvait poser')).toBeVisible();
+    await expect(page.getByText('Un tour complet de passes')).toBeVisible();
     await expect(page.getByTestId('winner')).toHaveText('Victoire : Toi');
     await page.getByRole('button', { name: 'Revoir la partie' }).click();
     await expect(page.getByTestId('replay-step')).toContainText(' — Tu passes.');

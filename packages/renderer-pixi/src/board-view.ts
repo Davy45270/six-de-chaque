@@ -52,8 +52,15 @@ export async function createBoardView(host: HTMLElement, opts: TileAppearance): 
 
     const currentFit = (): Camera =>
         fitBoard(last?.[0].board ?? {}, app.screen.width, app.screen.height, CELL_PX, last?.[1]);
-    const zoomCameraAt = (factor: number, x: number, y: number): Camera =>
-        zoomAt(camera, factor, x, y, currentFit().zoom);
+    // Un dézoom qui atteint le cadrage complet y ramène aussi la position : après un glissement, le plateau revient
+    // entier dans le champ au lieu de rester décalé hors de la vue.
+    const zoomCameraAt = (factor: number, x: number, y: number): Camera => {
+        const fit = currentFit();
+        // Un retour en arrière dans le rejeu peut relever le plancher au-dessus du zoom courant.
+        if (factor < 1 && camera.zoom < fit.zoom) return camera;
+        const next = zoomAt(camera, factor, x, y, fit.zoom);
+        return factor < 1 && next.zoom <= fit.zoom ? fit : next;
+    };
 
     const draw = (): void => {
         if (!last) return;
@@ -131,7 +138,10 @@ export async function createBoardView(host: HTMLElement, opts: TileAppearance): 
             const previousDistance = Math.hypot(prev.x - other.x, prev.y - other.y);
             const distance = Math.hypot(p.x - other.x, p.y - other.y);
             const factor = previousDistance > 0 ? distance / previousDistance : 1;
-            const zoomed = zoomCameraAt(factor, (prev.x + other.x) / 2, (prev.y + other.y) / 2);
+            // Le pincement garde le point du monde sous les doigts (E247) : au plancher, il s'arrête sans recadrer.
+            const fitZoom = currentFit().zoom;
+            const minimum = factor < 1 ? Math.min(fitZoom, camera.zoom) : fitZoom;
+            const zoomed = zoomAt(camera, factor, (prev.x + other.x) / 2, (prev.y + other.y) / 2, minimum);
             camera = panBy(zoomed, (p.x - prev.x) / 2, (p.y - prev.y) / 2);
             fitted = true;
             draw();

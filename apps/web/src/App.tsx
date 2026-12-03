@@ -57,6 +57,9 @@ export function App({ example }: { example?: OpenExample }) {
     const uiRef = useRef<UiState | null>(null);
     const hintRevision = useRef(0);
     useLayoutEffect(() => { uiRef.current = ui; }, [ui]);
+    useLayoutEffect(() => {
+        if (screen === 'play') window.scrollTo(0, 0);
+    }, [screen]);
 
     useEffect(() => {
         void dbReady.then(async d => {
@@ -169,7 +172,8 @@ export function App({ example }: { example?: OpenExample }) {
                         setUi(setGhost(now, move.placements));
                         setAnnounce(`Indice : ${explanation}`);
                     } else if (move.type === 'EXCHANGE') {
-                        const exchange = reduce(now, { t: 'toggleExchange' }).state;
+                        // Déjà en mode échange (indice demandé au clavier depuis ce mode) : on y reste, sans basculer.
+                        const exchange = now.mode === 'exchange' ? now : reduce(now, { t: 'toggleExchange' }).state;
                         const exchangeSel = me.hand.filter(id => move.tileIds.includes(id));
                         if (exchange.mode === 'exchange' && exchangeSel.length > 0) {
                             setUi({ ...exchange, exchangeSel, hint: `Indice : ${explanation}` });

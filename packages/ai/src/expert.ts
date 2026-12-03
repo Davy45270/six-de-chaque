@@ -32,7 +32,11 @@ export function* simulateReplies(view: PublicGameState, hand: readonly TileId[],
     const rounds = Math.min(SAMPLES, Math.floor(budget / (2 * candidates.length)));
     const replyLimit = Math.min(REPLY_LIMIT, Math.floor(budget / Math.max(1, rounds * candidates.length)) - 1);
     for (let sample = 0; sample < rounds; sample++) {
-        const simulated = sampleHiddenState(view, hand, base.actorId, seedToState(`${seed}:${sample}`));
+        // Politique « tour complet de passes » en simulation : la recherche synchrone de position morte du moteur
+        // échapperait au budget de nœuds et à l'annulation ; en position morte l'adversaire n'a de toute façon aucune
+        // réponse et aucun bonus n'est dû, la valeur du candidat est donc la même.
+        const sampled = sampleHiddenState(view, hand, base.actorId, seedToState(`${seed}:${sample}`));
+        const simulated = { ...sampled, config: { ...sampled.config, blockedEndPolicy: 'fullPassRound' as const } };
         for (const [i, candidate] of candidates.entries()) {
             const played = applyAction(simulated, { ...base, type: 'PLACE', placements: candidate.move.placements });
             if (!played.ok) throw new Error('Pose simulée refusée.');

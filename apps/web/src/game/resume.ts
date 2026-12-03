@@ -1,4 +1,4 @@
-import { getSetting, hasFinishedSnapshot, loadGame } from '../storage/db';
+import { getSetting, hasFinishedSnapshot, loadGame, setSettingIfUnchanged } from '../storage/db';
 import type { LoadedGame } from '../storage/db';
 import type { UiState } from './controller';
 
@@ -42,7 +42,18 @@ export async function loadLastFinishedGame(db: IDBDatabase): Promise<LoadedGame 
     try {
         const lastId = await getSetting<unknown>(db, 'lastGameId');
         if (typeof lastId !== 'string' || lastId === finishedId) return null;
-        return await hasFinishedSnapshot(db, lastId) ? await previewFinishedGame(db, lastId) : null;
+        const finished = await hasFinishedSnapshot(db, lastId) ? await previewFinishedGame(db, lastId) : null;
+        // Une partie finie retrouvée par l'ancien pointeur (sauvegarde v1) devient la dernière partie finie : elle reste
+        // proposée au rejeu quand une nouvelle partie prend ce pointeur. La sauvegarde elle-même n'est pas réécrite.
+        // Écrite seulement si le pointeur n'a pas bougé depuis sa lecture : une partie finie plus récente, enregistrée
+        // entre-temps par un autre onglet, n'est jamais écrasée.
+        if (!finished) return null;
+        // Si la transaction échoue, l'aperçu déjà vérifié reste disponible.
+        const promoted = await setSettingIfUnchanged(db, 'lastFinishedGameId', finishedId, lastId).catch(() => null);
+        if (promoted !== false) return finished;
+        // Pointeur changé entre-temps (fin publiée par un autre onglet) : c'est cette partie-là qui est proposée.
+        const current = await getSetting<unknown>(db, 'lastFinishedGameId');
+        return typeof current === 'string' ? await previewFinishedGame(db, current) : null;
     } catch {
         return null;
     }

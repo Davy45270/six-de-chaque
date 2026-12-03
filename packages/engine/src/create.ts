@@ -2,17 +2,21 @@
 import { ALL_TILES, HAND_SIZE, tileOf, tilesRecord } from './tiles';
 import { randomInt, seedToState, shuffle } from './rng';
 import { largestCompatibleGroup } from './lines';
-import { GAME_VERSION } from './types';
+import { BLOCKED_END_POLICIES, GAME_VERSION } from './types';
 import type { GameConfig, GameState, RulesConfig } from './types';
 
 const MAX_COORDINATE_LIMIT = 100_000;
+// Sans règle écrite dans la configuration (sauvegardes et exports antérieurs à E219), la politique reste celle d'alors.
 export const DEFAULT_RULES: RulesConfig = { blockedEndPolicy: 'fullPassRound', coordinateLimit: MAX_COORDINATE_LIMIT };
+/** Règles d'une partie lancée depuis l'application : en position morte, passer ou échanger, puis un tour complet de
+ *  passes termine la partie (E220, choix validé). `noMovePossible` reste lisible dans une configuration (E219). */
+export const NEW_GAME_RULES: Pick<RulesConfig, 'blockedEndPolicy'> = { blockedEndPolicy: 'fullPassRound' };
 
 export function createGame(config: GameConfig, seed: string): GameState {
     const { blockedEndPolicy = DEFAULT_RULES.blockedEndPolicy, coordinateLimit = DEFAULT_RULES.coordinateLimit } = config.rules ?? {};
     const rules: RulesConfig = { blockedEndPolicy, coordinateLimit };
     const policy: unknown = rules.blockedEndPolicy;
-    if (policy !== 'fullPassRound') throw new Error('Politique de fin par blocage inconnue.');
+    if (!BLOCKED_END_POLICIES.includes(policy as RulesConfig['blockedEndPolicy'])) throw new Error('Politique de fin par blocage inconnue.');
     if (!Number.isInteger(rules.coordinateLimit) || rules.coordinateLimit < 1 || rules.coordinateLimit > MAX_COORDINATE_LIMIT) {
         throw new Error('La limite de coordonnées doit être un entier entre 1 et 100 000.');
     }

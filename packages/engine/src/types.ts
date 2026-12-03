@@ -10,7 +10,15 @@ export type GameAction = PlaceAction | ExchangeAction | PassAction;
 export type AiLevel = 'beginner' | 'intermediate' | 'advanced' | 'expert';
 export const GAME_VERSION = 2;
 export interface PlayerState { id: string; name: string; type: 'human' | 'ai'; aiLevel?: AiLevel; score: number; hand: TileId[] }
-export interface RulesConfig { blockedEndPolicy: 'fullPassRound'; coordinateLimit: number }
+/**
+ * Fin par blocage (E219) : « noMovePossible » arrête la partie dès qu'aucune tuile encore en jeu
+ * (mains et réserve) ne peut plus être posée, la pioche ne pouvant plus rien débloquer ; « fullPassRound » attend un
+ * tour complet de passes (règle des parties lancées avant cet arbitrage, gardée pour leur rejeu). Dans les deux cas,
+ * un tour complet de passes termine aussi la partie.
+ */
+export type BlockedEndPolicy = 'noMovePossible' | 'fullPassRound';
+export const BLOCKED_END_POLICIES: readonly BlockedEndPolicy[] = ['noMovePossible', 'fullPassRound'];
+export interface RulesConfig { blockedEndPolicy: BlockedEndPolicy; coordinateLimit: number }
 export type RngState = [number, number, number, number];
 export interface GameState {
     version: typeof GAME_VERSION;

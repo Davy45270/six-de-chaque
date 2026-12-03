@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stateHash } from '../src/apply';
+import { applyAction, eventHash, stateHash } from '../src/apply';
 import { replay } from '../src/replay';
 import { configOf, playGame } from './play';
 
@@ -28,6 +28,26 @@ describe('replay', () => {
         expect(() => replay(config, 'chaine', altered)).toThrow();
         expect(() => replay(config, 'autre-graine', events)).toThrow();
         expect(() => replay(config, 'chaine', events.slice(1))).toThrow(/numéro/);
+    });
+    it.each([
+        { name: 'périmé', offset: -1 },
+        { name: 'futur', offset: 1 }
+    ])('un expectedTurn $name est refusé en direct et au rejeu', ({ offset }) => {
+        const config = configOf(2);
+        const seed = 'tour-attendu';
+        const { events } = playGame(config, seed, { maxTurns: 2 });
+        const prefix = events.slice(0, 1);
+        const state = replay(config, seed, prefix);
+        const original = events[1]!;
+        const action = { ...original.action, expectedTurn: state.turnNumber + offset };
+        const event = { ...original, action };
+        // Recalculer l’empreinte pour atteindre la validation du tour au rejeu.
+        event.hash = eventHash(event.prevHash, event);
+
+        expect(applyAction(state, action, event.prevHash)).toMatchObject({
+            ok: false, error: { code: 'WRONG_TURN' }
+        });
+        expect(() => replay(config, seed, [...prefix, event])).toThrow(/action refusée \(WRONG_TURN\)/);
     });
     it('duplicate actionId is rejected', () => {
         const config = configOf(2);

@@ -188,6 +188,43 @@ it('blocked end follows config.blockedEndPolicy', () => {
     expect(() => createGame({ ...configOf(2), rules: { blockedEndPolicy: unknown } }, 'blocage')).toThrow(/politique/i);
 });
 
+it('E219 noMovePossible ends the game at once when no tile in play can be placed, without bonus', () => {
+    // Ouverture : p1 pose une lune orange ; il reste deux copies de la même tuile et la réserve est vide.
+    const opening = stateFrom({ hands: [[[0, 0, 0], [0, 0, 1]], [[0, 0, 2]]], bagCount: 0, phase: 'opening' });
+    const placements = [{ tileId: tileId(0, 0, 0), x: 0, y: 0 }];
+    const now = { ...opening, config: { ...opening.config, blockedEndPolicy: 'noMovePossible' as const } };
+    const t = applyAction(now, act(now, { type: 'PLACE', placements }));
+    if (!t.ok) throw new Error(t.error.code);
+    expect(isDeadPosition(t.state)).toBe(true);
+    expect(t.state).toMatchObject({ phase: 'finished', endReason: 'blocked', turnNumber: 1 });
+    expect(t.event.finalBonus).toBe(0);
+    expect(t.state.players.map(p => p.score)).toEqual([1, 0]);
+    expect(winners(t.state)).toEqual(['p1']);
+    // Témoin : avec la politique « tour complet de passes », la même pose laisse la partie continuer.
+    const legacy = { ...opening, config: { ...opening.config, blockedEndPolicy: 'fullPassRound' as const } };
+    const kept = applyAction(legacy, act(legacy, { type: 'PLACE', placements }));
+    if (!kept.ok) throw new Error(kept.error.code);
+    expect(kept.state).toMatchObject({ phase: 'playing', endReason: null, currentPlayerIndex: 1 });
+    // Une position encore jouable ne termine rien : la réserve garde une tuile posable.
+    const live = { ...now, bag: [tileId(0, 1, 0)] };
+    const going = applyAction(live, act(live, { type: 'PLACE', placements }));
+    if (!going.ok) throw new Error(going.error.code);
+    expect(going.state.phase).toBe('playing');
+    // Réserve non vide mais morte (aucune de ses tuiles ne trouve de place) : la partie s'arrête aussi, sans bonus.
+    const deadBag = { ...now, bag: [1, 2, 3].flatMap(k => [0, 1, 2].map(copy => tileId(k, k, copy))) };
+    const stopped = applyAction(deadBag, act(deadBag, { type: 'PLACE', placements }));
+    if (!stopped.ok) throw new Error(stopped.error.code);
+    expect(stopped.state.bag.length).toBeGreaterThan(0);
+    expect(stopped.state).toMatchObject({ phase: 'finished', endReason: 'blocked' });
+    expect(stopped.event.finalBonus).toBe(0);
+});
+
+it('E219 both blocked-end policies can be chosen at creation, any other is refused', () => {
+    for (const blockedEndPolicy of ['noMovePossible', 'fullPassRound'] as const) {
+        expect(createGame({ ...configOf(2), rules: { blockedEndPolicy } }, 'politique').config.blockedEndPolicy).toBe(blockedEndPolicy);
+    }
+});
+
 it('T13 the reshuffled bag and rng after an exchange match a recorded reference', () => {
     const game = { ...createGame(configOf(2), 'réserve-de-référence'), phase: 'playing' as const };
     const tileIds = game.players[game.currentPlayerIndex]!.hand.slice(0, 2);

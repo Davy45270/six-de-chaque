@@ -92,7 +92,7 @@ test('every hand tile shows its key number', async ({ page }) => {
                 // 1. Le texte visible de la tuile N vaut N.
                 expect(t.text, what).toBe(String(i + 1));
                 expect(t.keyText, what).toBe(String(i + 1));
-                // 2. Le numéro est visible : boîte non vide, opacité effective non nulle (entière : le galet fantôme seul est grisé).
+                // 2. Le numéro est visible : boîte non vide, opacité effective non nulle (entière : le galet fantôme est marqué par un contour, jamais pâli).
                 expect(t.key.width, what).toBeGreaterThan(0);
                 expect(t.key.height, what).toBeGreaterThan(0);
                 expect(t.opacity, what).toBe(1);

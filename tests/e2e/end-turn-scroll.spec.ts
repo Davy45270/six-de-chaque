@@ -3,8 +3,8 @@ import type { Locator, Page } from '@playwright/test';
 import { board, handTiles, myTurn, newGame, openApp, tapCentre } from './helpers';
 
 // Toute commande qui termine le tour (Valider, Passer, Confirmer l'échange), au bouton comme au clavier, ramène le
-// haut de la partie à l'écran et le focus au plateau. Écran bas : le joueur doit faire défiler la page pour aller
-// chercher le bouton ; chaque test vérifie que la page est réellement défilée avant le coup.
+// haut de la partie à l'écran et le focus au plateau. Chaque test vérifie que la page est réellement défilée
+// avant la commande.
 test.use({ viewport: { width: 360, height: 480 } });
 
 const scrollY = (page: Page): Promise<number> => page.evaluate(() => Math.round(window.scrollY));
@@ -15,6 +15,10 @@ async function scrollTo(page: Page, target: Locator): Promise<void> {
     const y = await scrollY(page);
     console.log(`avant le coup : scrollY=${y}`);
     expect(y, 'page non défilée avant le coup').toBeGreaterThan(0);
+}
+async function scrollToBottom(page: Page): Promise<void> {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    expect(await scrollY(page), 'page non défilée avant le coup').toBeGreaterThan(0);
 }
 /** Relevé immédiat : le retour en haut se fait dans le geste, avant le tour de l'ordinateur. */
 async function expectBackOnTop(page: Page): Promise<void> {
@@ -77,7 +81,10 @@ test('the Enter shortcut in exchange mode brings the top of the game back', asyn
     await page.keyboard.press('e');
     await page.keyboard.press('1');
     await expect(page.getByRole('button', { name: 'Confirmer l’échange' })).toBeEnabled();
-    await scrollTo(page, page.getByTestId('history'));
+    const history = page.getByTestId('history');
+    await expect(history).not.toBeEmpty();
+    await scrollTo(page, history);
+    await expect(history).toBeInViewport();
     // Entrée sur un bouton active ce bouton : le raccourci ne vaut que hors des boutons.
     expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BUTTON');
     await page.keyboard.press('Enter');
@@ -96,7 +103,7 @@ test('the V shortcut brings the top of the game back', async ({ page }) => {
         await page.getByRole('button', { name: 'Indice' }).click();
     }
     await expect(page.getByTestId('preview')).toHaveText(/^Coup prévu/, { timeout: 15_000 });
-    await scrollTo(page, page.getByTestId('history'));
+    await scrollToBottom(page);
     await page.keyboard.press('v');
     await expectBackOnTop(page);
     await expect(page.getByTestId('history')).toContainText('Toi');
@@ -136,19 +143,25 @@ async function expectRefused(page: Page, key: string, message: string | RegExp):
 test('a refused V from a scrolled page leaves the scroll and focus where they were', async ({ page }) => {
     await deadPosition(page);
     await expect(page.getByRole('button', { name: 'Valider' })).toBeDisabled();
-    await page.getByTestId('history').scrollIntoViewIfNeeded();
+    const history = page.getByTestId('history');
+    await expect(history).not.toBeEmpty();
+    await history.scrollIntoViewIfNeeded();
+    await expect(history).toBeInViewport();
     await expectRefused(page, 'v', 'Aucun coup prévu');
 });
 
-test('a refused P from a scrolled page leaves the scroll and focus where they were', async ({ page }) => {
-    await openApp(page, 'clavier');
-    await newGame(page);
-    await myTurn(page);
-    await expect(board(page)).toBeVisible();
-    // Une pose est possible : Passer n'est pas proposé.
-    await expect(page.getByRole('button', { name: 'Passer' })).toHaveCount(0);
-    await page.getByTestId('history').scrollIntoViewIfNeeded();
-    await expectRefused(page, 'p', 'Passer n’est pas permis');
+test.describe('refused pass on a very low screen', () => {
+    test.use({ viewport: { width: 360, height: 320 } });
+    test('a refused P from a scrolled page leaves the scroll and focus where they were', async ({ page }) => {
+        await openApp(page, 'clavier');
+        await newGame(page);
+        await myTurn(page);
+        await expect(board(page)).toBeVisible();
+        // Une pose est possible : Passer n'est pas proposé.
+        await expect(page.getByRole('button', { name: 'Passer' })).toHaveCount(0);
+        await scrollToBottom(page);
+        await expectRefused(page, 'p', 'Passer n’est pas permis');
+    });
 });
 
 test('a refused Enter with no tile to exchange leaves the scroll and focus where they were', async ({ page }) => {

@@ -120,3 +120,20 @@ it('a 113-cell extent including margins fits in 145 px and supports a zoom round
     expect(camera.x).toBeCloseTo(fit.x);
     expect(camera.y).toBeCloseTo(fit.y);
 });
+
+it('on a small board, repeated zoom-outs stop exactly at the full framing, never below', () => {
+    const fit = fitBoard({ '0:0': 't-000' }, 366, 364, CELL);
+    expect(fit.zoom).toBeGreaterThan(0.35);
+    let camera = zoomAt(fit, 1.2, 183, 182, fit.zoom);
+    for (let i = 0; i < 15; i++) {
+        camera = zoomAt(camera, 1 / 1.2, 183, 182, fit.zoom);
+        expect(camera.zoom).toBeGreaterThanOrEqual(fit.zoom);
+    }
+    expect(camera.zoom).toBe(fit.zoom);
+});
+
+it('after the view grows past the camera zoom, a zoom-out returns to the new full framing', () => {
+    const fit = fitBoard({ '0:0': 't-000' }, 366, 364, CELL);
+    const below = { ...fit, zoom: fit.zoom * 0.6 };
+    expect(zoomAt(below, 1 / 1.2, 183, 182, fit.zoom).zoom).toBe(fit.zoom);
+});

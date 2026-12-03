@@ -1,6 +1,7 @@
 // Transitions pures : une action validée produit un nouvel état et un événement chaîné ; un refus ne change rien.
 import { canonicalJson, fnv1a64 } from './hash';
 import { cellKey } from './lines';
+import { isDeadPosition } from './move-scan';
 import { shuffle } from './rng';
 import { calculateScore } from './score';
 import type { ScoreBreakdown } from './score';
@@ -60,23 +61,26 @@ export function applyAction(state: GameState, action: GameAction, prevHash: stri
         case 'PASS': {
             const passes = state.consecutivePasses + 1;
             next = { ...state, consecutivePasses: passes };
-            const policy: unknown = state.config.blockedEndPolicy;
-            switch (policy) {
-                case 'fullPassRound':
-                    next = passes >= state.players.length
-                        ? { ...next, turnNumber: state.turnNumber + 1, phase: 'finished', endReason: 'blocked' }
-                        : advance(next);
-                    break;
-                default: next = advance(next);
-            }
+            next = knownPolicy(state) && passes >= state.players.length
+                ? { ...next, turnNumber: state.turnNumber + 1, phase: 'finished', endReason: 'blocked' }
+                : advance(next);
             break;
         }
+    }
+    // E219 : plus aucune tuile en jeu ne peut être posée, la pioche n'y peut plus rien ; la partie s'arrête sans bonus.
+    if (next.phase === 'playing' && next.config.blockedEndPolicy === 'noMovePossible' && isDeadPosition(next)) {
+        next = { ...next, phase: 'finished', endReason: 'blocked' };
     }
     const seq = state.turnNumber;
     const sh = stateHash(next);
     const event: GameEvent = { seq, actionId: action.actionId, action: structuredCloneAction(action), score, finalBonus, prevHash, stateHash: sh, hash: '' };
     event.hash = eventHash(prevHash, event);
     return { ok: true, state: next, event };
+}
+
+function knownPolicy(state: GameState): boolean {
+    const policy: unknown = state.config.blockedEndPolicy;
+    return policy === 'fullPassRound' || policy === 'noMovePossible';
 }
 
 function structuredCloneAction(action: GameAction): GameAction {

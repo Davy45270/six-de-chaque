@@ -45,7 +45,7 @@
       "additionalProperties": false,
       "required": ["blockedEndPolicy", "coordinateLimit"],
       "properties": {
-        "blockedEndPolicy": { "const": "fullPassRound" },
+        "blockedEndPolicy": { "enum": ["noMovePossible", "fullPassRound"] },
         "coordinateLimit": { "type": "integer", "minimum": 1, "maximum": 100000 }
       }
     },

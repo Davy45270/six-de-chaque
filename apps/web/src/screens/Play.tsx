@@ -79,7 +79,7 @@ export function Play({ ui, view, viewerHand, highContrast, colourBlind, announce
                     {view.players.map((p, i) => (
                         <li key={p.id} className={i === view.currentPlayerIndex ? 'current' : ''} aria-current={i === view.currentPlayerIndex ? 'true' : undefined}>
                             <span className="name" title={p.name}>{p.name}</span>{' '}
-                            <span className="tally"><span className="pts"><strong data-testid={`score-${p.id}`}>{p.score}</strong> pt</span> · <span className="count">{p.handCount} tuile{p.handCount > 1 ? 's' : ''}</span></span>
+                            <span className="tally"><span className="pts"><strong data-testid={`score-${p.id}`}>{p.score}</strong> pt</span> <span className="count"><span className="sep" aria-hidden="true">·</span>{p.handCount} tuile{p.handCount > 1 ? 's' : ''}</span></span>
                         </li>
                     ))}
                 </ul>
@@ -116,7 +116,7 @@ export function Play({ ui, view, viewerHand, highContrast, colourBlind, announce
                     })}
                     {shown.length === 0 && <p className="hidden-hand">Main cachée</p>}
                 </div>
-                <p className="preview" data-testid="preview" aria-live="polite">
+                <p className={`preview${ui.previewError || ui.hint || ui.preview || ui.mode === 'exchange' ? '' : ' blank'}`} data-testid="preview" aria-live="polite">
                     {ui.previewError ? <span className="error">{ui.previewError}</span> : ui.hint ?? (ui.preview ? `Coup prévu : ${ui.preview.total} point${ui.preview.total > 1 ? 's' : ''}${ui.preview.finalBonus ? `, dont ${ui.preview.finalBonus} pour finir` : ''}` : ui.mode === 'exchange' ? exchangeLabel(ui.exchangeSel.length) : ' ')}
                 </p>
                 {dead && ui.mode === 'place' && <p className="dead" role="status" data-testid="dead-position">
@@ -124,9 +124,9 @@ export function Play({ ui, view, viewerHand, highContrast, colourBlind, announce
                 </p>}
                 <div className="controls">
                     {ui.mode === 'place' ? <>
-                        <button type="button" className="primary" disabled={!canAct || !ui.preview} onClick={() => { endTurn({ t: 'validate' }); }}>Valider</button>
-                        <button type="button" disabled={!canAct || ui.ghost.length === 0} onClick={() => { dispatch({ t: 'undoGhost' }); }}>Retirer</button>
-                        <button type="button" disabled={!canAct || ui.ghost.length === 0} onClick={() => { dispatch({ t: 'clearGhost' }); }}>Annuler</button>
+                        <button type="button" className="primary place-only" disabled={!canAct || !ui.preview} onClick={() => { endTurn({ t: 'validate' }); }}>Valider</button>
+                        <button type="button" className="place-only" disabled={!canAct || ui.ghost.length === 0} onClick={() => { dispatch({ t: 'undoGhost' }); }}>Retirer</button>
+                        <button type="button" className="place-only" disabled={!canAct || ui.ghost.length === 0} onClick={() => { dispatch({ t: 'clearGhost' }); }}>Annuler</button>
                         {canExchange && <button type="button" disabled={saving} onClick={() => { dispatch({ t: 'toggleExchange' }); }}>Échanger</button>}
                         {canPass && <button type="button" disabled={saving} onClick={() => { endTurn({ t: 'pass' }); }}>Passer</button>}
                         {!challenge && <button type="button" disabled={!canAct} onClick={() => { dispatch({ t: 'hint' }); }}>Indice</button>}
@@ -135,7 +135,7 @@ export function Play({ ui, view, viewerHand, highContrast, colourBlind, announce
                         <button type="button" disabled={saving} onClick={() => { dispatch({ t: 'toggleExchange' }); }}>Retour à la pose</button>
                     </>}
                 </div>
-                {!challenge && <>
+                {!challenge && <div className="history-block">
                     <h2 className="history-title">{historyExpanded ? 'Historique des coups' : 'Derniers coups'}</h2>
                     <ol id={historyId} className="history" data-testid="history" reversed>
                         {history.map(e => <li key={e.seq} value={e.seq + 1}>{describeEvent(e, ui.config, tiles)}</li>)}
@@ -146,7 +146,7 @@ export function Play({ ui, view, viewerHand, highContrast, colourBlind, announce
                             {historyExpanded ? 'Derniers coups seulement' : `Tout l'historique (${events.length} coups)`}
                         </button>
                     )}
-                </>}
+                </div>}
             </section>
             <p className="sr-only" aria-live="polite" data-testid="announce">{refused?.ui === ui ? refused.text : announce}</p>
         </main>

@@ -28,6 +28,10 @@ npm ci && npm run lint && npm run typecheck && npm test && npm run build && npm 
   tout ou partie de sa main contre des tuiles tirées au hasard dans la réserve. Un échange remet le compte des
   passes à zéro ; un tour complet de passes termine la partie, sans bonus. L'ordinateur, lui, passe en position
   morte : aucun échange ne peut alors lui rendre une tuile posable, puisque la réserve n'en contient aucune.
+- Fin par blocage (politique `rules.blockedEndPolicy` de la configuration) : toute partie lancée depuis l'application
+  suit `fullPassRound` — le choix passer ou échanger ci-dessus, puis un tour complet de passes termine la partie, sans
+  bonus ; le meilleur score gagne. Une configuration peut aussi porter `noMovePossible` (arrêt dès que la position est
+  morte) ; l'application ne la propose pas.
 - Égalité au plus haut score : victoire partagée.
 
 ## Politiques de l’ordinateur
